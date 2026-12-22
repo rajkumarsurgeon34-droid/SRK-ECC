@@ -1,0 +1,108 @@
+name: Build SRK ECC (Android + Windows)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Core tests
+        run: node --test tests/core.test.mjs
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Put the app pages into the Android shell
+        run: |
+          mkdir -p android/app/src/main/assets
+          rm -rf android/app/src/main/assets/www
+          cp -r www android/app/src/main/assets/www
+      - name: Build APK
+        working-directory: android
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle assembleRelease --console=plain 2>&1 | tee build.log
+      - name: Report build errors
+        if: failure()
+        working-directory: android
+        shell: bash
+        run: |
+          grep -E "error:|e: |What went wrong|FAILURE|Exception|Could not|> " build.log | grep -v "^> Task" | head -20 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+      - name: Check the APK
+        working-directory: android
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          unzip -p "$APK" 'classes*.dex' | grep -a -q 'Lcom/shazverse/srkecc/MainActivity;' || { echo 'MainActivity missing'; exit 1; }
+          for f in assets/www/index.html assets/www/js/app.js assets/www/js/engine.js assets/www/data/index.json assets/www/data/items/agent-planner.json assets/www/vendor/docx.iife.js; do unzip -l "$APK" | grep -q "$f" || { echo "$f missing"; exit 1; }; done
+          cp "$APK" ../SRK-ECC.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: SRK-ECC-apk, path: SRK-ECC.apk }
+
+  web:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build the one-file web version
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix /tmp/eb esbuild@0.25
+          mkdir -p node_modules && cp -r /tmp/eb/node_modules/. node_modules/
+          node tools/build-web.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: SRK-ECC-web, path: dist-web/SRK-ECC-Web.html }
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build Windows installer
+        run: npx electron-builder --win --publish never
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - uses: actions/upload-artifact@v4
+        with: { name: SRK-ECC-windows, path: dist/SRK-ECC-Setup.exe }
+
+  release:
+    needs: [android, windows, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: SRK ECC v1.0.${{ github.run_number }}
+          make_latest: true
+          body: |
+            **SRK-ECC.apk** — open on your Android phone to install or update (allow "Install unknown apps" if asked).
+            **SRK-ECC-Setup.exe** — Windows 11 installer (if SmartScreen warns: More info → Run anyway).
+
+            **SRK-ECC-Web.html** — open in Chrome or Edge, no install.
+
+            72 agents, 328 skills, 99 commands and 22 rule sets from ECC: run them with Gemini, scan code for leaked keys, and build a kit for Claude Code.
+          files: |
+            out/SRK-ECC.apk
+            out/SRK-ECC-Setup.exe
+            out/SRK-ECC-Web.html

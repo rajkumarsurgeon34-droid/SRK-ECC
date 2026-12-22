@@ -1,0 +1,52 @@
+{
+  "name": "srk-ecc",
+  "productName": "SRK ECC",
+  "version": "1.0.0",
+  "description": "SRK ECC: AI agents, skills and code checks on your phone and PC. Built on ECC by Affaan Mustafa. By ShazVerse Technologies.",
+  "author": "Dr. M. Rajkumar <contact@shazverse.com>",
+  "license": "MIT",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/core.test.mjs",
+    "desktop": "electron .",
+    "dist:win": "electron-builder --win --publish never",
+    "web": "node tools/build-web.mjs"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.25.0"
+  },
+  "build": {
+    "appId": "com.shazverse.srkecc",
+    "productName": "SRK ECC",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**",
+      "www/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "SRK-ECC-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "SRK ECC"
+    }
+  }
+}
